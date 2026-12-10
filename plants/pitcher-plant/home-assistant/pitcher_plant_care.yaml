@@ -1,0 +1,284 @@
+# Pitcher plant (Sarracenia hybrid/cultivar) care package for Home Assistant
+#
+# Install (house HA / beelink-homeserver), same pattern as plants/bonsai/home-assistant/bonsai_care.yaml:
+#   1. Copy this file to /config/packages/pitcher_plant_care.yaml
+#   2. Make sure configuration.yaml loads packages (homeassistant: packages: !include_dir_named packages)
+#   3. SETTING: set a real notify action in script.pitcher_plant_notify -- Zander's phone/notify
+#      target has not been provided yet, so this defaults to notify.persistent_notification
+#      (shows in the HA app/web UI, no phone-specific setup needed) as a safe placeholder. Replace
+#      with notify.mobile_app_<zanders phone> once known.
+#   4. Developer tools > YAML > Check configuration, then restart.
+#
+# Unlike the bonsai package, there are no weather-based alerts here -- this plant isn't moved
+# outdoors, so there's no "bring inside" / heat / storm logic to mirror.
+#
+# Conductivity logic is INVERTED from the bonsai package: for a normal houseplant, low
+# conductivity means "needs feeding." Sarracenia should never be fertilized -- for this plant,
+# RISING conductivity is the warning sign (mineral buildup from the wrong water, see care-plan.md
+# "Water & water quality"). The threshold below is an uncalibrated starting guess; there's no
+# authoritative number for this, so treat it as a trend to watch rather than a hard target until
+# calibrated against this plant's actual readings over time.
+#
+# Moisture logic is also different: this plant should almost never read "dry" (constantly wet/
+# boggy soil is correct), so the dry threshold defaults much higher than the bonsai's, and there
+# is deliberately NO "soil soggy" alert -- soggy is the normal, correct state here.
+
+input_number:
+  pitcher_plant_moisture_dry:
+    name: Pitcher plant moisture dry level
+    icon: mdi:water-alert
+    min: 10
+    max: 60
+    step: 1
+    unit_of_measurement: "%"
+    initial: 35
+  pitcher_plant_conductivity_max:
+    name: Pitcher plant conductivity ceiling (mineral buildup warning)
+    icon: mdi:water-alert-outline
+    min: 100
+    max: 2000
+    step: 50
+    unit_of_measurement: "µS/cm"
+    initial: 500
+  pitcher_plant_light_min_lux:
+    name: Pitcher plant bright light level
+    icon: mdi:white-balance-sunny
+    min: 500
+    max: 20000
+    step: 100
+    unit_of_measurement: lx
+    initial: 3000
+  pitcher_plant_light_min_hours:
+    name: Pitcher plant bright light hours needed
+    icon: mdi:clock-outline
+    min: 1
+    max: 16
+    step: 0.5
+    unit_of_measurement: h
+    initial: 10
+
+# Day-streak counters for trend alerts (added 2026-12-08) -- the existing too_dry/low_light
+# automations already catch a single bad day; these catch a *persistent* pattern across several
+# days, which is a materially more urgent situation than one off day. Incremented/reset once a
+# day by the tracker automations below, and read by the trend-alert automations below those.
+counter:
+  pitcher_plant_dry_days_streak:
+    name: Pitcher plant consecutive dry days
+    icon: mdi:water-off
+    minimum: 0
+    maximum: 30
+    step: 1
+    restore: true
+  pitcher_plant_low_light_days_streak:
+    name: Pitcher plant consecutive low-light days
+    icon: mdi:weather-cloudy
+    minimum: 0
+    maximum: 30
+    step: 1
+    restore: true
+
+sensor:
+  - platform: history_stats
+    name: Pitcher plant bright light hours today
+    unique_id: pitcher_plant_bright_light_hours_today
+    entity_id: binary_sensor.pitcher_plant_bright_light
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"
+
+script:
+  pitcher_plant_notify:
+    alias: Pitcher plant notify
+    mode: queued
+    fields:
+      title:
+        description: Notification title
+      message:
+        description: Notification body
+    sequence:
+      # SETTING: replace with Zander's phone, e.g. notify.mobile_app_<phone>
+      - action: notify.persistent_notification
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+template:
+  - binary_sensor:
+      - name: Pitcher plant too dry
+        unique_id: pitcher_plant_too_dry
+        device_class: moisture
+        availability: "{{ has_value('sensor.pitcher_plant_moisture') }}"
+        delay_on: "00:20:00"
+        state: >-
+          {{ states('sensor.pitcher_plant_moisture') | float(99)
+             < states('input_number.pitcher_plant_moisture_dry') | float(35) }}
+      - name: Pitcher plant mineral buildup
+        unique_id: pitcher_plant_mineral_buildup
+        device_class: problem
+        availability: "{{ has_value('sensor.pitcher_plant_conductivity') }}"
+        delay_on: "72:00:00"
+        state: >-
+          {{ states('sensor.pitcher_plant_conductivity') | float(0)
+             > states('input_number.pitcher_plant_conductivity_max') | float(500) }}
+      - name: Pitcher plant bright light
+        unique_id: pitcher_plant_bright_light
+        availability: "{{ has_value('sensor.pitcher_plant_illuminance') }}"
+        state: >-
+          {{ states('sensor.pitcher_plant_illuminance') | float(0)
+             >= states('input_number.pitcher_plant_light_min_lux') | float(3000) }}
+
+automation:
+  - id: pitcher_plant_too_dry
+    alias: "Pitcher plant: soil too dry"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.pitcher_plant_too_dry
+        to: "on"
+      - trigger: time
+        at: "18:00:00"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.pitcher_plant_too_dry
+        state: "on"
+    actions:
+      - action: script.pitcher_plant_notify
+        data:
+          title: "💧 Water the pitcher plant"
+          message: >-
+            Soil moisture is {{ states('sensor.pitcher_plant_moisture') }}% (dry level
+            {{ states('input_number.pitcher_plant_moisture_dry') | int }}%). Top up the tray with
+            distilled, rain, or RO water -- never let the soil dry out, and never use tap water.
+
+  - id: pitcher_plant_dry_streak_tracker
+    alias: "Pitcher plant: track consecutive dry days"
+    triggers:
+      - trigger: time
+        at: "18:05:00"
+    actions:
+      - if:
+          - condition: state
+            entity_id: binary_sensor.pitcher_plant_too_dry
+            state: "on"
+        then:
+          - action: counter.increment
+            target:
+              entity_id: counter.pitcher_plant_dry_days_streak
+        else:
+          - action: counter.reset
+            target:
+              entity_id: counter.pitcher_plant_dry_days_streak
+
+  - id: pitcher_plant_water_trend_urgent
+    alias: "Pitcher plant: watering trend - persistently dry"
+    triggers:
+      - trigger: numeric_state
+        entity_id: counter.pitcher_plant_dry_days_streak
+        above: 2
+    actions:
+      - action: script.pitcher_plant_notify
+        data:
+          title: "🚨 Pitcher plant has been dry for days"
+          message: >-
+            Soil has read below the dry level for {{ states('counter.pitcher_plant_dry_days_streak') }}
+            days in a row, despite the daily reminder. This needs attention today -- distilled, rain,
+            or RO water only, enough to keep the soil consistently wet/boggy.
+
+  - id: pitcher_plant_mineral_buildup
+    alias: "Pitcher plant: conductivity rising (mineral buildup)"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.pitcher_plant_mineral_buildup
+        to: "on"
+    actions:
+      - action: script.pitcher_plant_notify
+        data:
+          title: "⚠️ Pitcher plant soil conductivity is high"
+          message: >-
+            Conductivity has been above {{ states('input_number.pitcher_plant_conductivity_max') | int }}
+            µS/cm for 3 days (now {{ states('sensor.pitcher_plant_conductivity') }} µS/cm). This usually
+            means mineral buildup from the water used. Flush the soil thoroughly with distilled/rain/RO
+            water, and double-check only that kind of water has been used -- never fertilize this plant.
+
+  - id: pitcher_plant_low_light
+    alias: "Pitcher plant: low light today"
+    triggers:
+      - trigger: time
+        at: "20:30:00"
+    conditions:
+      - condition: template
+        value_template: "{{ has_value('sensor.pitcher_plant_illuminance') }}"
+      - condition: template
+        value_template: >-
+          {{ states('sensor.pitcher_plant_bright_light_hours_today') | float(0)
+             < states('input_number.pitcher_plant_light_min_hours') | float(10) }}
+    actions:
+      - action: script.pitcher_plant_notify
+        data:
+          title: "🌥️ Pitcher plant got too little light"
+          message: >-
+            Only {{ states('sensor.pitcher_plant_bright_light_hours_today') | float(0) | round(1) }} h of
+            bright light today (target {{ states('input_number.pitcher_plant_light_min_hours') }} h above
+            {{ states('input_number.pitcher_plant_light_min_lux') | int }} lx). Move it to a brighter
+            window or run a grow light longer.
+
+  - id: pitcher_plant_low_light_streak_tracker
+    alias: "Pitcher plant: track consecutive low-light days"
+    triggers:
+      - trigger: time
+        at: "20:35:00"
+    conditions:
+      - condition: template
+        value_template: "{{ has_value('sensor.pitcher_plant_illuminance') }}"
+    actions:
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('sensor.pitcher_plant_bright_light_hours_today') | float(0)
+                 < states('input_number.pitcher_plant_light_min_hours') | float(10) }}
+        then:
+          - action: counter.increment
+            target:
+              entity_id: counter.pitcher_plant_low_light_days_streak
+        else:
+          - action: counter.reset
+            target:
+              entity_id: counter.pitcher_plant_low_light_days_streak
+
+  - id: pitcher_plant_light_trend_insufficient
+    alias: "Pitcher plant: light trend - consistently insufficient"
+    triggers:
+      - trigger: numeric_state
+        entity_id: counter.pitcher_plant_low_light_days_streak
+        above: 2
+    actions:
+      - action: script.pitcher_plant_notify
+        data:
+          title: "🔆 Pitcher plant needs more light long-term"
+          message: >-
+            Bright light has fallen short of the {{ states('input_number.pitcher_plant_light_min_hours') }} h
+            target for {{ states('counter.pitcher_plant_low_light_days_streak') }} days running. A single
+            short day is normal, but this is a trend -- move it to a brighter window or add/extend a
+            grow light.
+
+  - id: pitcher_plant_sensor_health
+    alias: "Pitcher plant: sensor battery / offline"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.pitcher_plant_sensor_battery
+        below: 15
+      - trigger: state
+        entity_id: sensor.pitcher_plant_moisture
+        to: "unavailable"
+        for: "06:00:00"
+    actions:
+      - action: script.pitcher_plant_notify
+        data:
+          title: "🔋 Pitcher plant sensor needs attention"
+          message: >-
+            {% if trigger.platform == 'numeric_state' %}Mi Flora battery is at
+            {{ states('sensor.pitcher_plant_sensor_battery') }}%. Replace the CR2032 coin cell.
+            {% else %}No reading from the Mi Flora for 6 hours. Check the Bluetooth proxy
+            and the sensor battery.{% endif %}

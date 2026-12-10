@@ -1,0 +1,244 @@
+# Spider plant (Chlorophytum comosum, "Jesse") care package for Home Assistant
+#
+# Install (house HA / beelink-homeserver), same pattern as the other plants' packages:
+#   1. Copy this file to /config/packages/spider_plant_care.yaml
+#   2. Make sure configuration.yaml loads packages (homeassistant: packages: !include_dir_named packages)
+#   3. SETTING: set a real notify action in script.spider_plant_notify -- Zander's phone/notify
+#      target has not been provided yet, so this defaults to notify.persistent_notification
+#      (shows in the HA app/web UI, no phone-specific setup needed) as a safe placeholder. Replace
+#      with notify.mobile_app_<zanders phone> once known.
+#   4. Developer tools > YAML > Check configuration, then restart.
+#
+# This is the lowest-maintenance plant in the repo -- spider plants are forgiving, so this package
+# is intentionally light: a dry-soil backstop, a low-light nudge, and sensor health. No weather,
+# no water-quality/conductivity alert (unlike the pitcher plant, moderate feeding is fine for this
+# species so conductivity isn't a danger signal here).
+#
+# IMPORTANT: this plant is in a self-watering pot (built-in reservoir), so its real moisture
+# baseline runs higher and more stable than a typical potted spider plant. The dry threshold below
+# is an uncalibrated starting guess -- see care-plan.md "Self-watering pot note" -- calibrate it
+# against this pot's actual readings rather than trusting the default.
+
+input_number:
+  spider_plant_moisture_dry:
+    name: Spider plant moisture dry level
+    icon: mdi:water-alert
+    min: 5
+    max: 50
+    step: 1
+    unit_of_measurement: "%"
+    initial: 15
+  spider_plant_light_min_lux:
+    name: Spider plant adequate light level
+    icon: mdi:white-balance-sunny
+    min: 200
+    max: 10000
+    step: 100
+    unit_of_measurement: lx
+    initial: 1500
+  spider_plant_light_min_hours:
+    name: Spider plant adequate light hours needed
+    icon: mdi:clock-outline
+    min: 1
+    max: 16
+    step: 0.5
+    unit_of_measurement: h
+    initial: 6
+
+# Day-streak counters for trend alerts (added 2026-12-08) -- see pitcher_plant_care.yaml for the
+# same pattern. Catches a persistent multi-day pattern, not just one bad day.
+counter:
+  spider_plant_dry_days_streak:
+    name: Spider plant consecutive dry days
+    icon: mdi:water-off
+    minimum: 0
+    maximum: 30
+    step: 1
+    restore: true
+  spider_plant_low_light_days_streak:
+    name: Spider plant consecutive low-light days
+    icon: mdi:weather-cloudy
+    minimum: 0
+    maximum: 30
+    step: 1
+    restore: true
+
+sensor:
+  - platform: history_stats
+    name: Spider plant adequate light hours today
+    unique_id: spider_plant_adequate_light_hours_today
+    entity_id: binary_sensor.spider_plant_adequate_light
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"
+
+script:
+  spider_plant_notify:
+    alias: Spider plant notify
+    mode: queued
+    fields:
+      title:
+        description: Notification title
+      message:
+        description: Notification body
+    sequence:
+      # SETTING: replace with Zander's phone, e.g. notify.mobile_app_<phone>
+      - action: notify.persistent_notification
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+template:
+  - binary_sensor:
+      - name: Spider plant too dry
+        unique_id: spider_plant_too_dry
+        device_class: moisture
+        availability: "{{ has_value('sensor.spider_plant_moisture') }}"
+        delay_on: "24:00:00"
+        state: >-
+          {{ states('sensor.spider_plant_moisture') | float(99)
+             < states('input_number.spider_plant_moisture_dry') | float(15) }}
+      - name: Spider plant adequate light
+        unique_id: spider_plant_adequate_light
+        availability: "{{ has_value('sensor.spider_plant_illuminance') }}"
+        state: >-
+          {{ states('sensor.spider_plant_illuminance') | float(0)
+             >= states('input_number.spider_plant_light_min_lux') | float(1500) }}
+
+automation:
+  - id: spider_plant_too_dry
+    alias: "Spider plant: soil too dry"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.spider_plant_too_dry
+        to: "on"
+      - trigger: time
+        at: "18:00:00"
+    conditions:
+      - condition: state
+        entity_id: binary_sensor.spider_plant_too_dry
+        state: "on"
+    actions:
+      - action: script.spider_plant_notify
+        data:
+          title: "💧 Water Jesse (spider plant)"
+          message: >-
+            Soil moisture is {{ states('sensor.spider_plant_moisture') }}% (dry level
+            {{ states('input_number.spider_plant_moisture_dry') | int }}%). Check the self-watering
+            pot's reservoir -- top it up, or water normally if the reservoir is already full.
+
+  - id: spider_plant_dry_streak_tracker
+    alias: "Spider plant: track consecutive dry days"
+    triggers:
+      - trigger: time
+        at: "18:05:00"
+    actions:
+      - if:
+          - condition: state
+            entity_id: binary_sensor.spider_plant_too_dry
+            state: "on"
+        then:
+          - action: counter.increment
+            target:
+              entity_id: counter.spider_plant_dry_days_streak
+        else:
+          - action: counter.reset
+            target:
+              entity_id: counter.spider_plant_dry_days_streak
+
+  - id: spider_plant_water_trend_urgent
+    alias: "Spider plant: watering trend - persistently dry"
+    triggers:
+      - trigger: numeric_state
+        entity_id: counter.spider_plant_dry_days_streak
+        above: 2
+    actions:
+      - action: script.spider_plant_notify
+        data:
+          title: "🚨 Jesse has been dry for days"
+          message: >-
+            Soil has read below the dry level for {{ states('counter.spider_plant_dry_days_streak') }}
+            days in a row, despite the daily reminder. Check the self-watering pot's reservoir --
+            it may be empty or not wicking properly.
+
+  - id: spider_plant_low_light
+    alias: "Spider plant: low light today"
+    triggers:
+      - trigger: time
+        at: "20:30:00"
+    conditions:
+      - condition: template
+        value_template: "{{ has_value('sensor.spider_plant_illuminance') }}"
+      - condition: template
+        value_template: >-
+          {{ states('sensor.spider_plant_adequate_light_hours_today') | float(0)
+             < states('input_number.spider_plant_light_min_hours') | float(6) }}
+    actions:
+      - action: script.spider_plant_notify
+        data:
+          title: "🌥️ Jesse got too little light"
+          message: >-
+            Only {{ states('sensor.spider_plant_adequate_light_hours_today') | float(0) | round(1) }} h
+            of adequate light today (target {{ states('input_number.spider_plant_light_min_hours') }} h
+            above {{ states('input_number.spider_plant_light_min_lux') | int }} lx). Move it to a
+            brighter spot with indirect light.
+
+  - id: spider_plant_low_light_streak_tracker
+    alias: "Spider plant: track consecutive low-light days"
+    triggers:
+      - trigger: time
+        at: "20:35:00"
+    conditions:
+      - condition: template
+        value_template: "{{ has_value('sensor.spider_plant_illuminance') }}"
+    actions:
+      - if:
+          - condition: template
+            value_template: >-
+              {{ states('sensor.spider_plant_adequate_light_hours_today') | float(0)
+                 < states('input_number.spider_plant_light_min_hours') | float(6) }}
+        then:
+          - action: counter.increment
+            target:
+              entity_id: counter.spider_plant_low_light_days_streak
+        else:
+          - action: counter.reset
+            target:
+              entity_id: counter.spider_plant_low_light_days_streak
+
+  - id: spider_plant_light_trend_insufficient
+    alias: "Spider plant: light trend - consistently insufficient"
+    triggers:
+      - trigger: numeric_state
+        entity_id: counter.spider_plant_low_light_days_streak
+        above: 2
+    actions:
+      - action: script.spider_plant_notify
+        data:
+          title: "🔆 Jesse needs more light long-term"
+          message: >-
+            Adequate light has fallen short of the {{ states('input_number.spider_plant_light_min_hours') }} h
+            target for {{ states('counter.spider_plant_low_light_days_streak') }} days running. A single
+            short day is normal, but this is a trend -- move it to a brighter spot with indirect light.
+
+  - id: spider_plant_sensor_health
+    alias: "Spider plant: sensor battery / offline"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.spider_plant_sensor_battery
+        below: 15
+      - trigger: state
+        entity_id: sensor.spider_plant_moisture
+        to: "unavailable"
+        for: "06:00:00"
+    actions:
+      - action: script.spider_plant_notify
+        data:
+          title: "🔋 Jesse's sensor needs attention"
+          message: >-
+            {% if trigger.platform == 'numeric_state' %}Mi Flora battery is at
+            {{ states('sensor.spider_plant_sensor_battery') }}%. Replace the CR2032 coin cell.
+            {% else %}No reading from the Mi Flora for 6 hours. Check the Bluetooth proxy
+            and the sensor battery.{% endif %}

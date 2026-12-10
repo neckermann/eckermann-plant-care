@@ -1,0 +1,589 @@
+# Bonsai (Fukien tea) care package for Home Assistant
+#
+# Install (house HA / beelink-homeserver):
+#   1. This file lives at homeassistant/packages/bonsai_care.yaml in beelink-homeserver;
+#      source of truth is neckermann/bonsai-care. On the live host it needs to be copied
+#      to /config/packages/bonsai_care.yaml and configuration.yaml needs:
+#        homeassistant:
+#          packages: !include_dir_named packages
+#      (NOT yet done as of 2026-12-07 -- needs host filesystem access and a restart,
+#      both of which need the owner's go-ahead first.)
+#   2. Settings already resolved: weather entity weather.forecast_home (confirmed
+#      supports daily/hourly get_forecasts), notify action notify.mobile_app_pixel_11_pro.
+#   3. Developer tools > YAML > Check configuration, then restart.
+#   4. Mi Flora sensor arrived 2026-12-07 and its 5 entities are already renamed to the
+#      IDs listed under "MI FLORA SENSOR" below, directly in the entity registry.
+#
+# All forecast sensors below are converted to °F and mph, so thresholds are the same
+# whatever units the weather integration uses.
+#
+# Ambient office readings (installed 2026-12-07): uses the pre-existing
+# sensor.office_temperature_temperature / sensor.office_temperature_humidity (same room
+# as the tree) directly -- not renamed, not owned by this package. Thresholds (55°F /
+# 40%) are bonsai-specific input_number helpers, not the generic per-room
+# number.*_comfort_* helpers (those are a shared human-comfort default and would
+# false-alarm for a plant).
+
+input_boolean:
+  bonsai_outdoors:
+    name: Bonsai is outdoors
+    icon: mdi:tree
+
+# ---------------------------------------------------------------------------
+# MI FLORA SENSOR
+# Rename the Xiaomi BLE entities (Settings > Devices > Flower Care > each entity
+# > settings cog > Entity ID) to:
+#   sensor.bonsai_moisture          (%)
+#   sensor.bonsai_illuminance       (lx)
+#   sensor.bonsai_soil_temperature  (°F or °C, either works)
+#   sensor.bonsai_conductivity      (µS/cm)
+#   sensor.bonsai_sensor_battery    (%)
+#
+# Thresholds are helpers so they can be calibrated from the UI. The bonsai's
+# gritty soil reads lower than potting soil, so calibrate the dry level:
+# see home-assistant/README.md.
+input_number:
+  bonsai_moisture_dry:
+    name: Bonsai moisture dry level
+    icon: mdi:water-alert
+    min: 0
+    max: 60
+    step: 1
+    unit_of_measurement: "%"
+    initial: 20
+  bonsai_moisture_wet:
+    name: Bonsai moisture soggy level
+    icon: mdi:water
+    min: 20
+    max: 80
+    step: 1
+    unit_of_measurement: "%"
+    initial: 55
+  bonsai_light_min_lux:
+    name: Bonsai bright light level
+    icon: mdi:white-balance-sunny
+    min: 500
+    max: 20000
+    step: 100
+    unit_of_measurement: lx
+    initial: 3000
+  bonsai_light_min_hours:
+    name: Bonsai bright light hours needed
+    icon: mdi:clock-outline
+    min: 1
+    max: 16
+    step: 0.5
+    unit_of_measurement: h
+    initial: 6
+  bonsai_ambient_temp_min:
+    name: Bonsai ambient temperature minimum
+    icon: mdi:thermometer-low
+    min: 40
+    max: 70
+    step: 1
+    unit_of_measurement: "°F"
+    initial: 55
+  bonsai_ambient_humidity_min:
+    name: Bonsai ambient humidity minimum
+    icon: mdi:water-percent
+    min: 20
+    max: 60
+    step: 1
+    unit_of_measurement: "%"
+    initial: 40
+
+sensor:
+  - platform: history_stats
+    name: Bonsai bright light hours today
+    unique_id: bonsai_bright_light_hours_today
+    entity_id: binary_sensor.bonsai_bright_light
+    state: "on"
+    type: time
+    start: "{{ today_at() }}"
+    end: "{{ now() }}"
+
+script:
+  bonsai_notify:
+    alias: Bonsai notify
+    mode: queued
+    fields:
+      title:
+        description: Notification title
+      message:
+        description: Notification body
+    sequence:
+      - action: notify.mobile_app_pixel_11_pro
+        data:
+          title: "{{ title }}"
+          message: "{{ message }}"
+
+template:
+  - triggers:
+      - trigger: time_pattern
+        minutes: "/30"
+      - trigger: homeassistant
+        event: start
+    actions:
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.forecast_home
+        data:
+          type: hourly
+        response_variable: hourly
+        continue_on_error: true
+      - action: weather.get_forecasts
+        target:
+          entity_id: weather.forecast_home
+        data:
+          type: daily
+        response_variable: daily
+      - variables:
+          w: weather.forecast_home
+          tu: "{{ state_attr('weather.forecast_home', 'temperature_unit') }}"
+          wu: "{{ state_attr('weather.forecast_home', 'wind_speed_unit') }}"
+          h: >-
+            {% if hourly is defined and hourly[w] is defined %}{{ hourly[w].forecast[:24] }}{% else %}[]{% endif %}
+          d: "{{ daily[w].forecast if daily is defined and daily[w] is defined else [] }}"
+          low24_native: >-
+            {% set temps = h | selectattr('temperature', 'defined') | map(attribute='temperature') | list %}
+            {% if temps | count > 0 %}{{ temps | min }}
+            {% elif d | count > 0 and d[0].templow is defined %}{{ d[0].templow }}
+            {% else %}none{% endif %}
+          high24_native: >-
+            {% set temps = h | selectattr('temperature', 'defined') | map(attribute='temperature') | list %}
+            {% if temps | count > 0 %}{{ temps | max }}
+            {% elif d | count > 0 and d[0].temperature is defined %}{{ d[0].temperature }}
+            {% else %}none{% endif %}
+          low5d_native: >-
+            {% set lows = d[:5] | selectattr('templow', 'defined') | map(attribute='templow') | list %}
+            {% if lows | count >= 3 %}{{ lows | min }}{% else %}none{% endif %}
+          wind24_native: >-
+            {% set src = h if h | count > 0 else d[:1] %}
+            {% set gusts = src | selectattr('wind_gust_speed', 'defined') | map(attribute='wind_gust_speed') | list %}
+            {% set winds = src | selectattr('wind_speed', 'defined') | map(attribute='wind_speed') | list %}
+            {{ ((gusts + winds) | max) if (gusts + winds) | count > 0 else 0 }}
+          conditions24: >-
+            {% set src = h if h | count > 0 else d[:1] %}
+            {{ src | selectattr('condition', 'defined') | map(attribute='condition') | unique | list }}
+    sensor:
+      - name: Bonsai low next 24h
+        unique_id: bonsai_low_next_24h
+        device_class: temperature
+        unit_of_measurement: "°F"
+        availability: "{{ low24_native not in [none, 'none', ''] }}"
+        state: >-
+          {% if tu == '°C' %}{{ (low24_native | float * 9 / 5 + 32) | round(1) }}
+          {% else %}{{ low24_native | float | round(1) }}{% endif %}
+      - name: Bonsai high next 24h
+        unique_id: bonsai_high_next_24h
+        device_class: temperature
+        unit_of_measurement: "°F"
+        availability: "{{ high24_native not in [none, 'none', ''] }}"
+        state: >-
+          {% if tu == '°C' %}{{ (high24_native | float * 9 / 5 + 32) | round(1) }}
+          {% else %}{{ high24_native | float | round(1) }}{% endif %}
+      - name: Bonsai lowest low next 5 days
+        unique_id: bonsai_low_next_5_days
+        device_class: temperature
+        unit_of_measurement: "°F"
+        availability: "{{ low5d_native not in [none, 'none', ''] }}"
+        state: >-
+          {% if tu == '°C' %}{{ (low5d_native | float * 9 / 5 + 32) | round(1) }}
+          {% else %}{{ low5d_native | float | round(1) }}{% endif %}
+      - name: Bonsai max wind next 24h
+        unique_id: bonsai_max_wind_next_24h
+        device_class: wind_speed
+        unit_of_measurement: "mph"
+        state: >-
+          {% set f = {'km/h': 0.621371, 'm/s': 2.23694, 'kn': 1.15078, 'ft/s': 0.681818}.get(wu, 1) %}
+          {{ (wind24_native | float(0) * f) | round(0) }}
+    binary_sensor:
+      - name: Bonsai severe weather next 24h
+        unique_id: bonsai_severe_weather_next_24h
+        device_class: safety
+        state: >-
+          {% set severe = ['lightning', 'lightning-rainy', 'hail', 'exceptional',
+                           'windy', 'windy-variant', 'snowy', 'snowy-rainy'] %}
+          {{ conditions24 | select('in', severe) | list | count > 0 }}
+        attributes:
+          conditions: "{{ conditions24 }}"
+
+  - binary_sensor:
+      - name: Bonsai bright light
+        unique_id: bonsai_bright_light
+        availability: "{{ has_value('sensor.bonsai_illuminance') }}"
+        state: >-
+          {{ states('sensor.bonsai_illuminance') | float(0)
+             >= states('input_number.bonsai_light_min_lux') | float(3000) }}
+      - name: Bonsai too cold
+        unique_id: bonsai_too_cold
+        device_class: cold
+        availability: "{{ has_value('sensor.bonsai_soil_temperature') }}"
+        delay_on: "00:30:00"
+        state: >-
+          {% set t = states('sensor.bonsai_soil_temperature') | float(99) %}
+          {% set u = state_attr('sensor.bonsai_soil_temperature', 'unit_of_measurement') %}
+          {{ (t if u == '°F' else t * 9 / 5 + 32) < 55 }}
+      # Ambient office reading (sensor.office_temperature_*), not the Mi Flora -- a
+      # pre-existing house sensor in the same room as the tree, not renamed/owned by
+      # this package. See care-plan.md "Humidity"/"Temperature" for the 55°F / 40%
+      # thresholds (not the generic per-room number.*_comfort_* helpers, which are a
+      # shared human-comfort default (66-81°F) and would false-alarm for a plant).
+      - name: Bonsai office too cold
+        unique_id: bonsai_office_too_cold
+        device_class: cold
+        availability: "{{ has_value('sensor.office_temperature_temperature') }}"
+        delay_on: "00:30:00"
+        state: >-
+          {{ states('sensor.office_temperature_temperature') | float(99)
+             < states('input_number.bonsai_ambient_temp_min') | float(55) }}
+      - name: Bonsai office too dry
+        unique_id: bonsai_office_too_dry
+        device_class: problem
+        availability: "{{ has_value('sensor.office_temperature_humidity') }}"
+        delay_on: "06:00:00"
+        state: >-
+          {{ states('sensor.office_temperature_humidity') | float(99)
+             < states('input_number.bonsai_ambient_humidity_min') | float(40) }}
+
+automation:
+  - id: bonsai_daily_care_check
+    alias: "Bonsai: daily care check"
+    triggers:
+      - trigger: time
+        at: "08:30:00"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🌳 Bonsai check"
+          message: >-
+            {% if has_value('sensor.bonsai_moisture') %}Soil moisture {{ states('sensor.bonsai_moisture') }}%
+            (dry at {{ states('input_number.bonsai_moisture_dry') | int }}%){{ ' - WATER TODAY' if states('sensor.bonsai_moisture') | float(99) < states('input_number.bonsai_moisture_dry') | float(0) else '' }}.
+            {% else %}Check the soil and water if the top 1 cm is just starting to dry.{% endif %}
+            Tree is {{ 'outdoors' if is_state('input_boolean.bonsai_outdoors', 'on') else 'indoors' }}.
+            Next 24 h: high {{ states('sensor.bonsai_high_next_24h') }}°F,
+            low {{ states('sensor.bonsai_low_next_24h') }}°F.
+
+  - id: bonsai_bring_inside
+    alias: "Bonsai: bring inside (cold)"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bonsai_low_next_24h
+        below: 55
+      - trigger: time
+        at: "15:00:00"
+      - trigger: state
+        entity_id: input_boolean.bonsai_outdoors
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bonsai_outdoors
+        state: "on"
+      - condition: numeric_state
+        entity_id: sensor.bonsai_low_next_24h
+        below: 55
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: >-
+            {{ '🚨 Bring the bonsai inside NOW' if states('sensor.bonsai_low_next_24h') | float(99) < 50
+               else '🥶 Bring the bonsai inside' }}
+          message: >-
+            Forecast low is {{ states('sensor.bonsai_low_next_24h') }}°F in the next 24 h.
+            Fukien tea needs to stay above 55°F. Bring it in before evening, then turn off
+            "Bonsai is outdoors".
+
+  - id: bonsai_heat_warning
+    alias: "Bonsai: heat warning"
+    triggers:
+      - trigger: time
+        at: "08:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bonsai_outdoors
+        state: "on"
+      - condition: numeric_state
+        entity_id: sensor.bonsai_high_next_24h
+        above: 89.9
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🔥 Hot day for the bonsai"
+          message: >-
+            High of {{ states('sensor.bonsai_high_next_24h') }}°F today. Move it to full afternoon
+            shade and check the soil this morning and again this evening.
+
+  - id: bonsai_storm_warning
+    alias: "Bonsai: storm / wind warning"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bonsai_severe_weather_next_24h
+        to: "on"
+      - trigger: numeric_state
+        entity_id: sensor.bonsai_max_wind_next_24h
+        above: 24.9
+      - trigger: time
+        at: "07:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bonsai_outdoors
+        state: "on"
+      - condition: or
+        conditions:
+          - condition: state
+            entity_id: binary_sensor.bonsai_severe_weather_next_24h
+            state: "on"
+          - condition: numeric_state
+            entity_id: sensor.bonsai_max_wind_next_24h
+            above: 24.9
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "⛈️ Shelter the bonsai"
+          message: >-
+            Rough weather in the next 24 h (wind up to {{ states('sensor.bonsai_max_wind_next_24h') }} mph;
+            {{ state_attr('binary_sensor.bonsai_severe_weather_next_24h', 'conditions') | join(', ') }}).
+            Move it somewhere sheltered so it doesn't blow over or get hail damage.
+
+  - id: bonsai_ok_to_move_outside
+    alias: "Bonsai: OK to move outside"
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bonsai_outdoors
+        state: "off"
+      - condition: template
+        value_template: "{{ now().month in [4, 5, 6, 7, 8, 9] }}"
+      - condition: numeric_state
+        entity_id: sensor.bonsai_low_next_5_days
+        above: 54.9
+      - condition: template
+        value_template: >-
+          {{ this.attributes.last_triggered is none
+             or now() - this.attributes.last_triggered > timedelta(days=7) }}
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "☀️ Bonsai can go outside"
+          message: >-
+            Every low for the next 5 days is at or above 55°F (lowest
+            {{ states('sensor.bonsai_low_next_5_days') }}°F). If you want to summer it outdoors,
+            start in full shade and add morning sun over 1–2 weeks. Check for pests first, and turn on
+            "Bonsai is outdoors".
+
+  - id: bonsai_weekly_checks
+    alias: "Bonsai: weekly checks"
+    triggers:
+      - trigger: time
+        at: "10:00:00"
+    conditions:
+      - condition: time
+        weekday: sun
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🌳 Weekly bonsai checks"
+          message: >-
+            Rotate a quarter turn, check leaf undersides for mites/scale/whitefly,
+            and clear dead leaves off the soil.
+
+  - id: bonsai_fertilize
+    alias: "Bonsai: fertilize reminder"
+    triggers:
+      - trigger: time
+        at: "09:00:00"
+    conditions:
+      - condition: template
+        value_template: >-
+          {{ now().day == 1 or (now().day == 15 and now().month in [3, 4, 5, 6, 7, 8, 9]) }}
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🧪 Bonsai feeding day"
+          message: >-
+            Feed with balanced liquid fertilizer at half strength. Skip it if slow-release
+            pellets are still visible on the soil.
+            {% if has_value('sensor.bonsai_conductivity') %}Soil conductivity is
+            {{ states('sensor.bonsai_conductivity') }} µS/cm (under ~350 usually means it's hungry,
+            over ~2000 means too much fertilizer; flush with plain water).{% endif %}
+
+  - id: bonsai_repot_check
+    alias: "Bonsai: yearly repot check"
+    triggers:
+      - trigger: time
+        at: "10:00:00"
+    conditions:
+      - condition: template
+        value_template: "{{ now().month == 3 and now().day == 15 }}"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🪴 Bonsai repot check"
+          message: >-
+            Spring is repotting season. Gently lift the tree and look at the roots. If they circle
+            the pot, repot this spring (every 2–3 years; first likely 2028).
+
+  # --- Mi Flora sensor alerts ------------------------------------------------
+  - id: bonsai_soil_dry
+    alias: "Bonsai: soil dry"
+    mode: single
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bonsai_moisture
+        below: input_number.bonsai_moisture_dry
+        for: "00:20:00"
+      - trigger: time
+        at: "18:00:00"
+    conditions:
+      - condition: numeric_state
+        entity_id: sensor.bonsai_moisture
+        below: input_number.bonsai_moisture_dry
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "💧 Water the bonsai"
+          message: >-
+            Soil moisture is {{ states('sensor.bonsai_moisture') }}% (dry level
+            {{ states('input_number.bonsai_moisture_dry') | int }}%). Water thoroughly until it
+            drains, wait a minute, and water again.
+
+  - id: bonsai_soil_soggy
+    alias: "Bonsai: soil soggy"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bonsai_moisture
+        above: input_number.bonsai_moisture_wet
+        for: "48:00:00"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🌊 Bonsai soil staying wet"
+          message: >-
+            Moisture has been above {{ states('input_number.bonsai_moisture_wet') | int }}% for
+            2 days (now {{ states('sensor.bonsai_moisture') }}%). Check that the drainage holes are
+            clear and the pot isn't standing in water, and hold off on watering.
+
+  - id: bonsai_low_light
+    alias: "Bonsai: low light today"
+    triggers:
+      - trigger: time
+        at: "20:30:00"
+    conditions:
+      - condition: template
+        value_template: "{{ has_value('sensor.bonsai_illuminance') }}"
+      - condition: template
+        value_template: >-
+          {{ states('sensor.bonsai_bright_light_hours_today') | float(0)
+             < states('input_number.bonsai_light_min_hours') | float(6) }}
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🌥️ Bonsai got too little light"
+          message: >-
+            Only {{ states('sensor.bonsai_bright_light_hours_today') | float(0) | round(1) }} h of
+            bright light today (target {{ states('input_number.bonsai_light_min_hours') }} h above
+            {{ states('input_number.bonsai_light_min_lux') | int }} lx). Run the grow light longer or
+            move it closer to the window.
+
+  - id: bonsai_too_cold_indoors
+    alias: "Bonsai: too cold at the tree"
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bonsai_too_cold
+        to: "on"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🥶 Bonsai is too cold"
+          message: >-
+            The sensor at the tree reads {{ states('sensor.bonsai_soil_temperature') }}
+            {{- state_attr('sensor.bonsai_soil_temperature', 'unit_of_measurement') }} (below 55°F)
+            for 30 minutes. Move it away from cold glass or the front door, or bring it inside.
+
+  - id: bonsai_sensor_health
+    alias: "Bonsai: sensor battery / offline"
+    triggers:
+      - trigger: numeric_state
+        entity_id: sensor.bonsai_sensor_battery
+        below: 15
+      - trigger: state
+        entity_id: sensor.bonsai_moisture
+        to: "unavailable"
+        for: "06:00:00"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🔋 Bonsai sensor needs attention"
+          message: >-
+            {% if trigger.platform == 'numeric_state' %}Mi Flora battery is at
+            {{ states('sensor.bonsai_sensor_battery') }}%. Replace the CR2032 coin cell.
+            {% else %}No reading from the Mi Flora for 6 hours. Check the Bluetooth proxy
+            and the sensor battery.{% endif %}
+
+  # --- Ambient office sensor alerts (sensor.office_temperature_*, pre-existing) ----
+  - id: bonsai_office_too_cold
+    alias: "Bonsai: office too cold"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bonsai_office_too_cold
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bonsai_outdoors
+        state: "off"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🥶 Office is too cold for the bonsai"
+          message: >-
+            Office reads {{ states('sensor.office_temperature_temperature') }}°F (below
+            {{ states('input_number.bonsai_ambient_temp_min') | int }}°F) for 30 minutes.
+            Check for drafts or a window left open near the tree.
+
+  - id: bonsai_office_too_dry
+    alias: "Bonsai: office humidity low"
+    mode: single
+    triggers:
+      - trigger: state
+        entity_id: binary_sensor.bonsai_office_too_dry
+        to: "on"
+    conditions:
+      - condition: state
+        entity_id: input_boolean.bonsai_outdoors
+        state: "off"
+    actions:
+      - action: script.bonsai_notify
+        data:
+          title: "🏜️ Office air is dry for the bonsai"
+          message: >-
+            Office humidity is {{ states('sensor.office_temperature_humidity') }}% (below
+            {{ states('input_number.bonsai_ambient_humidity_min') | int }}%) for 6 hours.
+            Consider a humidity tray or pebble tray under the pot, or a small humidifier nearby.
+
+  # ---------------------------------------------------------------------------
+  # OPTIONAL: grow light on a smart plug (SETTING: replace switch.bonsai_grow_light).
+  #
+  # - id: bonsai_grow_light
+  #   alias: "Bonsai: grow light schedule"
+  #   triggers:
+  #     - trigger: time
+  #       at: "07:00:00"
+  #       id: "on"
+  #     - trigger: time
+  #       at: "20:00:00"
+  #       id: "off"
+  #   conditions:
+  #     - condition: state
+  #       entity_id: input_boolean.bonsai_outdoors
+  #       state: "off"
+  #     - condition: template
+  #       value_template: "{{ now().month in [10, 11, 12, 1, 2, 3, 4] or trigger.id == 'off' }}"
+  #   actions:
+  #     - action: "switch.turn_{{ trigger.id }}"
+  #       target:
+  #         entity_id: switch.bonsai_grow_light

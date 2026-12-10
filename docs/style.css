@@ -1,0 +1,334 @@
+:root {
+  --green-dark: #2f4733;
+  --green: #3f6b44;
+  --green-light: #e8efe3;
+  --cream: #faf7f0;
+  --ink: #262b22;
+  --muted: #6b6f63;
+  --card-shadow: 0 2px 10px rgba(38, 43, 34, 0.08);
+  --radius: 14px;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: var(--cream);
+  color: var(--ink);
+  line-height: 1.55;
+}
+
+a { color: var(--green-dark); }
+
+header.site-header {
+  background: var(--green-dark);
+  color: var(--cream);
+  padding: 2.5rem 1.5rem 2rem;
+  text-align: center;
+}
+
+header.site-header h1 {
+  margin: 0 0 0.4rem;
+  font-size: 2rem;
+  letter-spacing: 0.01em;
+}
+
+header.site-header p {
+  margin: 0;
+  color: #cfe0cf;
+  max-width: 42em;
+  margin: 0 auto;
+}
+
+main {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+.plant-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.plant-card {
+  background: white;
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  text-decoration: none;
+  color: inherit;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.plant-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 6px 18px rgba(38, 43, 34, 0.14);
+}
+
+.plant-card .thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--green-light);
+}
+
+.plant-card .thumb.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 3rem;
+}
+
+.plant-card .card-body {
+  padding: 1rem 1.1rem 1.25rem;
+}
+
+.plant-card h2 {
+  margin: 0 0 0.15rem;
+  font-size: 1.25rem;
+}
+
+.plant-card .species {
+  font-style: italic;
+  color: var(--muted);
+  margin: 0 0 0.5rem;
+  font-size: 0.92rem;
+}
+
+.plant-card .meta-line {
+  font-size: 0.85rem;
+  color: var(--green);
+  margin: 0 0 0.6rem;
+  font-weight: 600;
+}
+
+.plant-card .blurb {
+  font-size: 0.92rem;
+  color: var(--ink);
+  margin: 0;
+}
+
+.read-more {
+  display: inline-block;
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--green-dark);
+}
+
+/* Plant detail page */
+
+.back-link {
+  display: inline-block;
+  margin-bottom: 1.25rem;
+  font-size: 0.9rem;
+}
+
+.plant-hero {
+  width: 100%;
+  max-height: 420px;
+  object-fit: cover;
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+}
+
+.plant-hero.placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 240px;
+  background: var(--green-light);
+  font-size: 4rem;
+}
+
+.plant-title h1 {
+  margin: 1.25rem 0 0.1rem;
+}
+
+.plant-title .species {
+  font-style: italic;
+  color: var(--muted);
+  font-size: 1.05rem;
+  margin: 0 0 1rem;
+}
+
+.meta-table {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.35rem 1rem;
+  font-size: 0.92rem;
+  margin-bottom: 1.5rem;
+}
+
+.meta-table dt {
+  font-weight: 600;
+  color: var(--green-dark);
+}
+
+.meta-table dd {
+  margin: 0;
+}
+
+section.panel {
+  background: white;
+  border-radius: var(--radius);
+  box-shadow: var(--card-shadow);
+  padding: 1.25rem 1.5rem;
+  margin-bottom: 1.5rem;
+}
+
+section.panel h2 {
+  margin-top: 0;
+  font-size: 1.1rem;
+  color: var(--green-dark);
+}
+
+.care-list {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.care-list li {
+  margin-bottom: 0.4rem;
+}
+
+.timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-left: 3px solid var(--green-light);
+}
+
+.timeline li {
+  position: relative;
+  padding: 0 0 1.5rem 1.25rem;
+}
+
+.timeline li::before {
+  content: "";
+  position: absolute;
+  left: -8px;
+  top: 0.35rem;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--green);
+  border: 2px solid white;
+  box-shadow: 0 0 0 2px var(--green-light);
+}
+
+.timeline .date {
+  font-weight: 700;
+  color: var(--green-dark);
+  font-size: 0.88rem;
+  display: block;
+  margin-bottom: 0.2rem;
+}
+
+.timeline .note {
+  margin: 0 0 0.5rem;
+}
+
+.timeline .photo-strip {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+
+.timeline .photo-strip figure {
+  margin: 0;
+}
+
+.timeline .photo-strip img {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  border-radius: 8px;
+  box-shadow: var(--card-shadow);
+  display: block;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.timeline .photo-strip img:hover {
+  transform: scale(1.04);
+  box-shadow: 0 6px 16px rgba(38, 43, 34, 0.22);
+}
+
+.timeline .photo-caption {
+  font-size: 0.75rem;
+  color: var(--muted);
+  display: block;
+  text-align: center;
+  margin-top: 0.25rem;
+}
+
+.empty-note {
+  color: var(--muted);
+  font-style: italic;
+}
+
+/* Hero image: consistent crop + a subtle hint it's clickable for the lightbox */
+.plant-hero {
+  transition: opacity 0.15s ease;
+}
+
+.plant-hero.lightbox-img:hover {
+  opacity: 0.92;
+}
+
+/* Lightbox overlay (see lightbox.js) */
+.lightbox-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(20, 24, 17, 0.88);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+  z-index: 100;
+  cursor: zoom-out;
+}
+
+.lightbox-overlay.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.lightbox-overlay img {
+  max-width: 92vw;
+  max-height: 88vh;
+  border-radius: 10px;
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+}
+
+footer.site-footer {
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.85rem;
+  padding: 2rem 1rem 3rem;
+}
+
+footer.site-footer a { color: var(--muted); }
+
+/* Mobile tightening */
+@media (max-width: 480px) {
+  header.site-header { padding: 2rem 1rem 1.5rem; }
+  header.site-header h1 { font-size: 1.6rem; }
+  main { padding: 1.5rem 0.9rem 3rem; }
+  section.panel { padding: 1rem 1.1rem; }
+  .meta-table { grid-template-columns: 1fr; gap: 0.1rem 0; }
+  .meta-table dt { margin-top: 0.5rem; }
+  .plant-hero, .plant-hero.placeholder { max-height: 260px; height: 220px; }
+  .timeline .photo-strip { grid-template-columns: repeat(auto-fill, minmax(90px, 1fr)); }
+  .lightbox-overlay { padding: 1rem; }
+}
