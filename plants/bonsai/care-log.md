@@ -4,6 +4,7 @@ Newest entries at the top.
 
 | Date | Action | Notes |
 |---|---|---|
+| 2026-12-13 | Progress photo, one week in the office | Full setup in place: LEPOWER swing-arm lamp, dark plastic humidity tray with black pebbles, turntable, Mi Flora in the back right of the pot. Room 69 °F / 43% RH. **New growth:** fresh light-green shoots at the branch tips all over the canopy, so it is settling in well under the lamp. Older leaves still carry the mineral residue. A few dried leaves still sit on the soil (see open issue). Photo: `photos/2026-12-13-progress.jpg` (location data removed; a handwritten note in the corner is blurred). |
 | 2026-12-10 | Age estimate re-checked | Close-ups don't change it: still ~5–10 years, most likely 6–8. Correction to the 2026-12-06 note: the bark isn't smooth. It's rough and knobby, with a healed chop swelling and several generations of clipped, knuckled branches. That fits the upper half of the range, but trunk thickness is still the main evidence, and 2–2.5 cm was estimated from photos. A ruler measurement about 1 cm above the soil would tighten it. |
 | 2026-12-10 | Styling close-ups | Close-ups with the foliage lifted. Trunk is knobby and scarred with a strong S-curve at the base: good old-tree character, it just needs revealing. Basal shoot confirmed; small sprouts on the lower trunk; one low branch hangs from the outside of the first bend; many knuckles have 3+ shoots. Mineral residue still on most leaves. `styling-plan.md` updated; photos `photos/2026-12-10-*`. |
 | 2026-12-10 | Styling plan written | Goal: look like a tree, not a bush. Plan: bare the lower third of the trunk, pick 3–5 main branches and build foliage pads with gaps, clear apex. No cutting until it has acclimated; first sessions March and April–May 2027. Details: `styling-plan.md`, annotated target `photos/2026-12-10-styling-target-annotated.jpg`. |
@@ -21,7 +22,7 @@ Newest entries at the top.
       not mildew. Wipe the worst leaves gently or rinse the foliage with lukewarm water. Mist only
       with distilled/rain water, or use a humidity tray instead.
 - [ ] **Debris on soil.** Remove the dead leaves and bark bits from the surface to reduce fungus
-      and pest hiding spots.
+      and pest hiding spots. Still a few dried leaves on the soil on 2026-12-13.
 - [ ] **Possible insect on pot rim** (left side of trunk-base photo). Watch for fungus gnats
       (small black flies around damp soil); yellow sticky traps catch them, and letting the top
       layer dry slightly between waterings helps.
@@ -35,4 +36,5 @@ Newest entries at the top.
 - [ ] **Deploy package to the live host.** `bonsai_care.yaml` is committed to `beelink-homeserver` but
       not yet copied to the live host's `/config/packages/` or loaded -- needs host filesystem access
       and a restart, both pending the owner's go-ahead.
-- [ ] **Winter light.** Set up a grow light if the window spot doesn't get strong direct light.
+- [x] **Winter light.** Resolved 2026-12-08: grow lamp over the tree on a Zigbee outlet, 07:00–21:00.
+      New shoots all over the canopy by 2026-12-13. Confirm the light level once Mi Flora calibration is done.
